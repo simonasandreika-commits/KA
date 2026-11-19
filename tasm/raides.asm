@@ -9,7 +9,8 @@
 .data
 	pagalba   db "Naudojimas: raides [failas1] [failas2] ...", 13,10
 	          db "Suskaiciuoja raides failuose ir i REZ.TXT nupiesia grafika.", 13,10
-	          db "Be parametru skaitoma is standartinio ivedimo.", 13,10, "$"
+	          db "Be parametru skaitoma is standartinio ivedimo", 13,10
+	          db "(is klaviaturos baigti: Ctrl+Z ir Enter).", 13,10, "$"
 	klaida    db "Nepavyko atidaryti failo", 13,10, "$"
 	rezvardas db "REZ.TXT", 0
 
@@ -19,6 +20,8 @@
 	kiek      dw 26 dup(0)		; kiek kartu pasikartojo kiekviena raide
 	failu     db 0			; 1 - jei buvo failu
 	rez       dw ?			; REZ.TXT handle
+	failas    dw ?			; atidaryto failo handle
+	senas     dw ?			; tikrojo stdin kopija
 	eilnr     dw ?			; kuria eilute piesiam
 
 .code
@@ -60,40 +63,46 @@ vardas_baigtas:
 	inc si
 	mov failu, 1
 
-	mov ax, 3D00h		; atidaryti faila
+	mov ax, 3D00h		; atidaryti faila (gauna handle 5, 6...)
 	int 21h
 	jc neatidare
-	mov bx, ax
+	mov failas, ax
+
+	mov ah, 45h		; issaugom tikraji stdin: senas = dup(0)
+	mov bx, 0
+	int 21h
+	mov senas, ax
+
+	mov ah, 46h		; failas -> stdin: dup2(failas, 0)
+	mov bx, failas
+	mov cx, 0
+	int 21h
+	mov ah, 3Eh		; failo handle nebereikia, uzdarom
+	mov bx, failas
+	int 21h
+
+	mov bx, 0		; skaitom is standartinio ivedimo
 	call skaityti
-	mov ah, 3Eh		; uzdaryti
+
+	mov ah, 46h		; atstatom stdin: dup2(senas, 0)
+	mov bx, senas
+	mov cx, 0
+	int 21h
+	mov ah, 3Eh		; uzdarom kopija
+	mov bx, senas
 	int 21h
 	jmp parametras
 neatidare:
-	push si
-	mov si, dx
-
-zodzio_simbolis:
-	mov al, [si]
-	cmp al, 0
-	je zodis_baigtas
-	inc si
-	and al, 11011111b
-	cmp al, 'A'
-	jb ne_raide
-	cmp al, 'Z'
-	ja ne_raide
-	sub al, 'A'
-	mov bl, al
-	mov bh, 0
-	shl bx, 1
-	inc kiek[bx]
-
-ne_raide:
-	jmp zodzio_simbolis
-
-zodis_baigtas:
-	pop si
+	mov ah, 9
+	mov dx, offset klaida
+	int 21h
 	jmp parametras
+
+rez_neatidare:
+	mov ah, 9
+	mov dx, offset klaida
+	int 21h
+	jmp pabaiga
 
 rodyti_pagalba:
 	mov ah, 9
@@ -112,6 +121,7 @@ grafikas:
 	mov cx, 0
 	mov dx, offset rezvardas
 	int 21h
+	jc rez_neatidare	; nepavyko sukurti REZ.TXT - baigiam
 	mov rez, ax
 
 	mov ax, 0		; randam didziausia kieki
@@ -207,6 +217,8 @@ skaityti_buf:
 simbolis:
 	mov al, [si]
 	inc si
+	cmp al, 1Ah		; Ctrl+Z - ivedimo pabaiga
+	je skaityti_pab
 	and al, 11011111b	; mazoji -> didzioji (isvalom 5 bita)
 	cmp al, 'A'
 	jb kitas
