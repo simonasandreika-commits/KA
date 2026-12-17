@@ -7,16 +7,16 @@
 <style>
 :root{
   --bg:#fafaf7; --card:#ffffff; --text:#1d1d1f; --muted:#666; --border:#e3e3de; --code:#f4f4ef;
-  --c1:#8a8a8a; --c2:#2f6fdf; --c3:#1f9d55; --c4:#d97706; --c5:#8b5cf6; --c6:#dc2626; --c7:#0891b2; --c8:#c026d3; --c9:#65a30d;
+  --on:#fff; --c1:#8a8a8a; --c2:#2f6fdf; --c3:#1f9d55; --c4:#d97706; --c5:#8b5cf6; --c6:#dc2626; --c7:#0891b2; --c8:#c026d3; --c9:#65a30d;
 }
 @media (prefers-color-scheme: dark){
   :root:not([data-theme="light"]){
-    --bg:#16161a; --card:#1f1f24; --text:#ececf0; --muted:#a0a0aa; --border:#33333b; --code:#26262d;
+    --bg:#16161a; --card:#1f1f24; --text:#ececf0; --muted:#a0a0aa; --border:#33333b; --code:#26262d; --on:#16161a;
     --c1:#9a9aa5; --c2:#6aa0ff; --c3:#4ade80; --c4:#fbbf24; --c5:#a78bfa; --c6:#f87171; --c7:#22d3ee; --c8:#e879f9; --c9:#a3e635;
   }
 }
 :root[data-theme="dark"]{
-  --bg:#16161a; --card:#1f1f24; --text:#ececf0; --muted:#a0a0aa; --border:#33333b; --code:#26262d;
+  --bg:#16161a; --card:#1f1f24; --text:#ececf0; --muted:#a0a0aa; --border:#33333b; --code:#26262d; --on:#16161a;
   --c1:#9a9aa5; --c2:#6aa0ff; --c3:#4ade80; --c4:#fbbf24; --c5:#a78bfa; --c6:#f87171; --c7:#22d3ee; --c8:#e879f9; --c9:#a3e635;
 }
 *{box-sizing:border-box}
@@ -34,7 +34,7 @@ p code, li code, td code{background:var(--code);padding:1px 5px;border-radius:4p
 .full a:hover .ln{filter:brightness(0.95)}
 .block{background:var(--card);border:1px solid var(--border);border-left:6px solid var(--c);border-radius:12px;margin:20px 0;overflow:hidden}
 .block .head{padding:14px 18px;display:flex;gap:12px;align-items:center}
-.block .num{background:var(--c);color:#fff;font-weight:700;border-radius:50%;width:30px;height:30px;display:grid;place-items:center;flex:none}
+.block .num{background:var(--c);color:var(--on);font-weight:700;border-radius:50%;width:30px;height:30px;display:grid;place-items:center;flex:none}
 .block .head h3{margin:0;font-size:19px}
 .block .head .what{color:var(--muted);font-size:14px}
 .block pre.code{margin:0;background:var(--code);padding:12px 18px;overflow-x:auto;border-top:1px solid var(--border);border-bottom:1px solid var(--border)}
@@ -46,7 +46,7 @@ p code, li code, td code{background:var(--code);padding:1px 5px;border-radius:4p
 .note{background:var(--code);border-radius:8px;padding:10px 14px;margin:10px 0;font-size:15px}
 .note b{color:var(--c)}
 .flow{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:12px 0}
-.flow span{padding:6px 12px;border-radius:999px;color:#fff;font-weight:600;font-size:14px}
+.flow span{padding:6px 12px;border-radius:999px;color:var(--on);font-weight:600;font-size:14px}
 .flow i{color:var(--muted);font-style:normal}
 .regs{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px;margin:12px 0}
 .reg{background:var(--card);border:1px solid var(--border);border-radius:10px;padding:12px 14px}
@@ -60,6 +60,8 @@ p code, li code, td code{background:var(--code);padding:1px 5px;border-radius:4p
 .res{margin-top:14px;font-size:18px}
 .res b{font-size:24px}
 .tw{overflow-x:auto}
+.if{font-size:13px;line-height:1.45;color:var(--muted);opacity:.8;margin-top:5px}
+.if code{font-size:12px}
 </style>
 </head>
 <body>
@@ -250,7 +252,72 @@ end start`,
    note:'Kaip ir antraštė – visada rašoma taip pat.'},
 ];
 
-const esc = s => s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+// kas pasikeistų, jei pakeistum / ištrintum eilutę (pagal blokus, eilutė po eilutės)
+const ifs = [
+ [
+  `jei ištrintum kabliataškį, TASM bandytų komentarą skaityti kaip komandą ir mestų klaidą.`,
+  `kitas modelis (pvz. <code>large</code>) šitai programai nieko nepakeistų. ištrynus – TASM nežinotų, kaip dėlioti segmentus, ir <code>.code</code>/<code>.stack</code> neveiktų.`,
+  `mažesnis (pvz. <code>10h</code>) – gali pritrūkti vietos ir programa nulūžti. didesnis – tik daugiau atminties, veikimas tas pats. ištrynus – TLINK įspėtų „no stack“.`,
+  `ištrynus – TASM nežinotų, kur prasideda kodas, ir mestų klaidą.`,
+ ],
+ [
+  `pervadinus (pvz. <code>pradzia:</code>) reikia pakeisti ir <code>end start</code> → <code>end pradzia</code>, kitaip klaida.`,
+  `<code>mov bl, 5</code> – atsakymas visada būtų 5 didesnis. ištrynus – <code>bl</code> turėtų atsitiktinę reikšmę ir rezultatas būtų bet koks.`,
+ ],
+ [
+  `pervadinus reikia pakeisti ir visus <code>jb</code>/<code>ja</code>/<code>jmp skaityti</code>, kitaip klaida.`,
+  `<code>ah = 8</code> – nuskaitytų, bet raidės nesimatytų ekrane (lyg slaptažodis). <code>ah = 2</code> – vietoj skaitymo išvestų simbolį iš <code>dl</code>, ir programa niekada nesibaigtų.`,
+  `ištrynus – nieko nenuskaitoma, <code>al</code> nesikeičia, ratas suktųsi amžinai.`,
+ ],
+ [
+  `<code>cmp al, 32</code> – programa baigtųsi paspaudus tarpą. <code>cmp al, '.'</code> – baigtųsi ties tašku.`,
+  `<code>jne baigti</code> – baigtų ties pirmu simboliu, kuris NE Enter (t.y. beveik iškart). ištrynus – Enter būtų paprastas simbolis ir programa niekada nesibaigtų.`,
+ ],
+ [
+  `<code>'a'</code> čia ir <code>'z'</code> žemiau – skaičiuotų mažąsias raides. <code>'B'</code> – raidė A nebebūtų skaičiuojama.`,
+  `ištrynus – viskas, kas mažiau už A (tarpai, skaitmenys, taškai), irgi būtų suskaičiuota.`,
+  `<code>'M'</code> – skaičiuotų tik raides A–M.`,
+  `ištrynus – mažosios raidės ir visi kiti simboliai virš Z irgi būtų suskaičiuoti.`,
+ ],
+ [
+  `<code>dec bl</code> – skaičiuotų atgal (0 − 1 = 255). <code>add bl, 2</code> – kiekviena didžioji raidė skaičiuotųsi dvigubai.`,
+  `ištrynus – po pirmos didžiosios raidės programa „nukristų“ į <code>baigti</code> ir iškart parodytų 1.`,
+ ],
+ [
+  `pervadinus reikia pakeisti ir <code>je baigti</code>.`,
+  `<code>ah = 1</code> – vietoj naujos eilutės programa lauktų dar vieno klavišo.`,
+  `<code>dl = 13</code> – kursorius tik grįžtų į eilutės pradžią ir skaičius užsirašytų ant teksto. <code>dl = '-'</code> – išvestų brūkšnelį.`,
+  `ištrynus – skaičius atsirastų ant įvesto teksto pradžios (Enter grąžina kursorių į eilutės pradžią, bet nenuleidžia žemyn).`,
+ ],
+ [
+  `ištrynus – dalintum tai, kas liko <code>al</code> (10 iš praeito bloko), ir visada matytum <code>10</code>.`,
+  `ištrynus – <code>ah</code> liktų 2 iš praeito bloko, dalintum 512 + bl ir gautum nesąmonę (pvz. vietoj 3 – <code>c5</code>).`,
+  `<code>bl = 16</code> – skaičius būtų skaidomas šešioliktaine (12 → <code>0C</code>, bet vietoj C rodytų <code>&lt;</code>). <code>bl = 0</code> – dalyba iš nulio, programa nulūžtų.`,
+  `ištrynus – <code>al</code> liktų visas skaičius, <code>ah</code> = 0; vietoj 12 matytum <code>&lt;0</code>.`,
+  `ištrynus – vienetai pradingtų, nes <code>ah</code> perrašomas į 2; vienetų vietoje būtų tai, kas buvo <code>bh</code> (dažniausiai <code>0</code>).`,
+ ],
+ [
+  `ištrynus – <code>ah</code> būtų vienetai, ir DOS'as darytų visai kitą funkciją (pvz. jei vienetai 1 – lauktų klavišo).`,
+  `ištrynus kartu su <code>je</code> – mažiau nei 10 raidžių būtų rodomos su nuliu: <code>05</code>.`,
+  `<code>jne</code> vietoj <code>je</code> – dešimtys būtų rodomos tik kai jų NĖRA (t.y. <code>0</code> priekyje), o 12 virstų <code>2</code>.`,
+  `ištrynus – <code>dl</code> liktų 10, +48 = 58, ir vietoj dešimčių matytum <code>:</code>.`,
+  `ištrynus – išvestų simbolį su kodu 1, 2, … – keistas ženkliukas (☺, ☻…), o ne skaitmuo.`,
+  `ištrynus – dešimtys nebūtų rodomos: 12 matytųsi kaip <code>2</code>.`,
+ ],
+ [
+  `pervadinus reikia pakeisti ir <code>je vienetai</code>.`,
+  `ištrynus – <code>dl</code> liktų dešimčių simbolis, +48 dar kartą: vietoj 12 matytum <code>1a</code>.`,
+  `ištrynus – išvestų nematomą valdymo simbolį; jei vienetai 7 – kompiuteris tiesiog pyptelėtų 🔔.`,
+  `ištrynus – vienetai nebūtų išvesti: 12 matytųsi kaip <code>1</code>, o 5 – visai nieko.`,
+ ],
+ [
+  `kitas skaičius (pvz. <code>ah = 1</code>) – DOS'as darytų kitą funkciją, programa nesibaigtų ir toliau vykdytų šiukšles.`,
+  `ištrynus – procesorius vykdytų atmintyje esančias šiukšles, DOSBox gali pakibti.`,
+  `ištrynus – TASM mestų klaidą; pakeitus į kitą žymę (pvz. <code>end skaityti</code>) – programa pradėtų nuo ten ir <code>bl</code> nebūtų nunulintas.`,
+ ],
+];
+
+const esc = s =>s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
 
 // visa programa, nuspalvinta pagal blokus
 let full = '';
@@ -269,7 +336,7 @@ document.getElementById('blocks').innerHTML = blocks.map((b,i) => `
     <div class="head"><div class="num">${i+1}</div><div><h3>${b.t}</h3><div class="what">${b.w}</div></div></div>
     <pre class="code">${esc(b.code.replace(/\t/g,'    '))}</pre>
     <div class="body">
-      <table class="lines">${b.lines.map(([c,e]) => `<tr><td><code>${esc(c)}</code></td><td>${e}</td></tr>`).join('')}</table>
+      <table class="lines">${b.lines.map(([c,e],j) => `<tr><td><code>${esc(c)}</code></td><td>${e}${ifs[i]?.[j] ? `<div class="if">↳ ${ifs[i][j]}</div>` : ''}</td></tr>`).join('')}</table>
       <div class="note">💡 ${b.note}</div>
     </div>
   </section>`).join('');

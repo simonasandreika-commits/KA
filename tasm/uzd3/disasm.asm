@@ -25,39 +25,29 @@ BUFDYDIS equ 512		; skaitymo buferio dydis
 	s_rcl    db "RCL  ",0
 	s_esc    db "ESC  ",0
 	s_jcxz   db "JCXZ ",0
-	s_cbw    db "CBW",0
-	s_cwd    db "CWD",0
-	s_wait   db "WAIT",0
-	s_lock   db "LOCK",0
-	s_hlt    db "HLT",0
-	s_aam    db "AAM",0
-	s_aad    db "AAD",0
 	s_db     db "DB   ",0
 	s_byte   db "BYTE PTR ",0
 	s_word   db "WORD PTR ",0
 	s_cl     db "CL",0
 
-	; salyginiai sokimai 70h..7Fh, kiekvienas po 6 baitus
+	; komandos be operandu: opkodas + vardas, po 6 baitus
+	vienos   db 98h,"CBW",0,0,  99h,"CWD",0,0,  9Bh,"WAIT",0
+	         db 0F0h,"LOCK",0,  0F4h,"HLT",0,0
+	         db 0D4h,"AAM",0,0, 0D5h,"AAD",0,0	; dvieju baitu (antras 0Ah)
+	KIEKVIEN equ 7
+
+	; salyginiai sokimai 70h..7Fh, po 6 baitus
 	jtab     db "JO   ",0, "JNO  ",0, "JB   ",0, "JAE  ",0
 	         db "JE   ",0, "JNE  ",0, "JBE  ",0, "JA   ",0
 	         db "JS   ",0, "JNS  ",0, "JP   ",0, "JNP  ",0
 	         db "JL   ",0, "JGE  ",0, "JLE  ",0, "JG   ",0
 
 	; registrai: pirma 8 po 8 bitus, paskui 8 po 16 bitu
-	regvard  db "ALCLDLBLAHCHDHBH"
-	         db "AXCXDXBXSPBPSIDI"
+	regvard  db "ALCLDLBLAHCHDHBHAXCXDXBXSPBPSIDI"
 
-	; adresavimo bazes (r/m 0..7)
-	b0 db "BX+SI",0
-	b1 db "BX+DI",0
-	b2 db "BP+SI",0
-	b3 db "BP+DI",0
-	b4 db "SI",0
-	b5 db "DI",0
-	b6 db "BP",0
-	b7 db "BX",0
-	bazes    dw offset b0, offset b1, offset b2, offset b3
-	         dw offset b4, offset b5, offset b6, offset b7
+	; adresavimo bazes (r/m 0..7), po 6 baitus
+	bazes    db "BX+SI",0, "BX+DI",0, "BP+SI",0, "BP+DI",0
+	         db "SI",0,0,0,0, "DI",0,0,0,0, "BP",0,0,0,0, "BX",0,0,0,0
 
 	cmd      db 130 dup(0)		; komandine eilute
 	invardas dw 0			; ivesties failo vardas (0 - nera)
@@ -73,15 +63,12 @@ BUFDYDIS equ 512		; skaitymo buferio dydis
 	starts   dw ?			; komandos pradzia buferyje
 	ilgis    dw ?			; komandos ilgis baitais
 	tekst    db 60 dup(?)		; komandos tekstas
-	tmp      db 40 dup(?)		; r/m operandas
 	eil      db 100 dup(?)		; isvedama eilute
 
 	dyd      db 0			; 0 - baitas, 1 - zodis
-	kryp     db 0			; ADC kryptis (2 - i registra)
-	regf     db 0			; modrm reg laukas
 	ptrf     db 0			; 1 - rasyti BYTE PTR / WORD PTR
 	opk      db 0			; opkodas
-	esn      db 0			; ESC numeris
+	modb     db 0			; baitas po opkodo (modrm)
 
 .code
 
@@ -240,38 +227,18 @@ be_tarpu:
 	add adr, ax
 	jmp cikl
 
-pabaiga_cikle:
-	cmp outh, 1		; uzdarom rezultatu faila
-	jbe uzdaryti_ivesti
-	mov bx, outh
-	mov ah, 3Eh
-	int 21h
-uzdaryti_ivesti:
-	cmp inh, 0
-	je pabaiga
-	mov bx, inh
-	mov ah, 3Eh
-	int 21h
-	jmp pabaiga
-
 rodyti_pagalba:
-	mov ah, 9
 	mov dx, offset pagalba
-	int 21h
-	jmp pabaiga
-
+	jmp spausdinti
 ivest_klaida:
-	mov ah, 9
 	mov dx, offset klaida1
-	int 21h
-	jmp pabaiga
-
+	jmp spausdinti
 isvest_klaida:
-	mov ah, 9
 	mov dx, offset klaida2
+spausdinti:
+	mov ah, 9
 	int 21h
-
-pabaiga:
+pabaiga_cikle:			; atidarytus failus uzdaro pats DOS
 	mov ax, 4C00h
 	int 21h
 
@@ -342,285 +309,208 @@ papildyti endp
 ; grazina si = kitos komandos pradzia
 dekoduoti proc
 	mov al, [si]
-	cmp al, 70h
-	jb dek_toliau
-	cmp al, 7Fh
-	jbe d_jcc
-dek_toliau:
-	cmp al, 0E3h
-	je d_jcxz
-	cmp al, 98h
-	je d_cbw
-	cmp al, 99h
-	je d_cwd
-	cmp al, 9Bh
-	je d_wait
-	cmp al, 0F0h
-	je d_lock
-	cmp al, 0F4h
-	je d_hlt
-	cmp al, 0D4h
-	je d_aam
-	cmp al, 0D5h
-	je d_aad
-	cmp al, 14h
-	je d_adc_acc
-	cmp al, 15h
-	je d_adc_acc
+	mov opk, al
 	mov ah, al
-	and ah, 0FCh
-	cmp ah, 10h		; 10h..13h
-	je d_adc_rm
-	cmp ah, 80h		; 80h..83h
-	je d_adc_imm
-	cmp ah, 0D0h		; D0h..D3h
-	je d_rcl
-	mov ah, al
-	and ah, 0FEh
-	cmp ah, 0F6h		; F6h, F7h
-	je d_neg
-	mov ah, al
-	and ah, 0F8h
-	cmp ah, 0D8h		; D8h..DFh
-	je d_esc
-	jmp d_nez
+	and ah, 1
+	mov dyd, ah		; jauniausias bitas - dydis
+	mov ah, [si+1]
+	mov modb, ah
+	and ah, 38h		; ah = modrm reg laukas * 8
+	mov ptrf, 1
 
-; ---- salyginiai sokimai ----
-d_jcc:
-	mov bl, al
-	and bl, 0Fh
-	mov bh, 0
-	shl bx, 1		; bx = numeris * 6
-	mov dx, bx
-	shl bx, 1
-	add bx, dx
+	mov bl, al		; salyginiai sokimai 70h..7Fh
+	sub bl, 70h
+	cmp bl, 0Fh
+	ja d_ne_jcc
+	mov al, 6
+	mul bl
 	mov dx, offset jtab
-	add dx, bx
+	add dx, ax
+	jmp d_rel
+d_ne_jcc:
+	mov dx, offset s_jcxz
+	cmp al, 0E3h
+	je d_rel
+
+	mov bx, offset vienos	; ieskom lenteleje
+	mov cx, KIEKVIEN
+d_iesk:
+	cmp al, [bx]
+	je d_viena
+	add bx, 6
+	loop d_iesk
+
+	mov bl, al
+	and bl, 0FEh
+	cmp bl, 14h		; 14h, 15h
+	je d_adc_acc
+	cmp bl, 0F6h		; F6h, F7h
+	je d_neg
+	mov bl, al
+	and bl, 0FCh
+	cmp bl, 10h		; 10h..13h
+	je d_adc_rm
+	cmp bl, 80h		; 80h..83h
+	je d_adc_imm
+	cmp bl, 0D0h		; D0h..D3h
+	je d_rcl
+	and bl, 0F8h
+	cmp bl, 0D8h		; D8h..DFh
+	je d_esc
+
+d_nez:				; nezinomas baitas
+	inc si
+	mov dx, offset s_db
 	call rasyk
-d_rel:
-	mov al, [si+1]		; poslinkis su zenklu
+	mov al, opk
+	call hexb_h
+	jmp d_pab
+
+d_rel:				; Jcc, JCXZ: tikslas = adresas + 2 + poslinkis
+	call rasyk
+	mov al, [si+1]
 	cbw
 	add ax, adr
-	add ax, 2		; tikslas = adresas + 2 + poslinkis
+	add ax, 2
 	call hexw_h
 	add si, 2
 	jmp d_pab
 
-d_jcxz:
-	mov dx, offset s_jcxz
-	call rasyk
-	jmp d_rel
-
-; ---- vieno baito komandos ----
-d_cbw:
-	mov dx, offset s_cbw
-	jmp d_1
-d_cwd:
-	mov dx, offset s_cwd
-	jmp d_1
-d_wait:
-	mov dx, offset s_wait
-	jmp d_1
-d_lock:
-	mov dx, offset s_lock
-	jmp d_1
-d_hlt:
-	mov dx, offset s_hlt
-d_1:
-	call rasyk
-	inc si
-	jmp d_pab
-
-; ---- AAM, AAD (antras baitas 0Ah) ----
-d_aam:
-	mov dx, offset s_aam
-	jmp d_aa
-d_aad:
-	mov dx, offset s_aad
-d_aa:
-	cmp byte ptr [si+1], 0Ah
+d_viena:
+	mov dx, bx
+	inc dx			; vardas po opkodo
+	and al, 0FEh
+	cmp al, 0D4h		; AAM, AAD
+	jne d_vienas
+	cmp modb, 0Ah
 	jne d_nez
+	inc si
+d_vienas:
+	inc si
 	call rasyk
-	add si, 2
 	jmp d_pab
 
-; ---- ADC akumuliatorius, betarpiskas (14h, 15h) ----
-d_adc_acc:
-	and al, 1
-	mov dyd, al
+d_adc_acc:			; ADC AL/AX, betarpiskas
 	inc si
 	mov dx, offset s_adc
 	call rasyk
-	mov al, 0		; AL arba AX
+	mov al, 0
 	call regas
 	call kablelis
-	cmp dyd, 0
-	jne d_acc16
-	mov al, [si]
-	inc si
-	call hexb_h
-	jmp d_pab
-d_acc16:
-	mov ax, [si]
-	add si, 2
-	call hexw_h
+	call betarp
 	jmp d_pab
 
-; ---- ADC r/m <-> registras (10h..13h) ----
-d_adc_rm:
-	mov bl, al
-	and bl, 1
-	mov dyd, bl
-	and al, 2
-	mov kryp, al
+d_adc_rm:			; ADC r/m <-> registras
 	mov ptrf, 0
 	inc si
 	mov dx, offset s_adc
 	call rasyk
-	push di			; r/m operanda isimenam i tmp
-	mov di, offset tmp
-	call modrm_op
-	mov byte ptr [di], 0
-	pop di
-	cmp kryp, 0
-	je d_mr
-	mov al, regf		; ADC registras, r/m
-	call regas
+	mov al, ah		; al = registro numeris
+	mov cl, 3
+	shr al, cl
+	test opk, 2		; kryptis
+	jz d_mr
+	call regas		; ADC registras, r/m
 	call kablelis
-	mov dx, offset tmp
-	call rasyk
+	call modrm_op
 	jmp d_pab
 d_mr:				; ADC r/m, registras
-	mov dx, offset tmp
-	call rasyk
+	push ax
+	call modrm_op
 	call kablelis
-	mov al, regf
+	pop ax
 	call regas
 	jmp d_pab
 
-; ---- ADC r/m, betarpiskas (80h..83h, reg laukas = 2) ----
-d_adc_imm:
-	mov bl, [si+1]
-	and bl, 38h
-	cmp bl, 10h
+d_adc_imm:			; ADC r/m, betarpiskas (reg = 2)
+	cmp ah, 10h
 	jne d_nez
-	mov opk, al
-	and al, 1
-	mov dyd, al
-	mov ptrf, 1
-	inc si
 	mov dx, offset s_adc
-	call rasyk
-	call modrm_op
+	call op_rm
 	call kablelis
-	cmp opk, 81h
-	je d_i16
-	mov al, [si]
-	inc si
-	cmp opk, 83h
-	je d_i8s
-	call hexb_h
-	jmp d_pab
-d_i8s:				; 83h: baitas isplieciamas iki zodzio
-	cbw
-	call hexw_h
-	jmp d_pab
-d_i16:
-	mov ax, [si]
-	add si, 2
-	call hexw_h
+	call betarp
 	jmp d_pab
 
-; ---- NEG (F6h, F7h, reg laukas = 3) ----
-d_neg:
-	mov bl, [si+1]
-	and bl, 38h
-	cmp bl, 18h
+d_neg:				; reg = 3
+	cmp ah, 18h
 	jne d_nez
-	and al, 1
-	mov dyd, al
-	mov ptrf, 1
-	inc si
 	mov dx, offset s_neg
-	call rasyk
-	call modrm_op
+	call op_rm
 	jmp d_pab
 
-; ---- RCL (D0h..D3h, reg laukas = 2) ----
-d_rcl:
-	mov bl, [si+1]
-	and bl, 38h
-	cmp bl, 10h
+d_rcl:				; reg = 2
+	cmp ah, 10h
 	jne d_nez
-	mov bl, al
-	and bl, 1
-	mov dyd, bl
-	and al, 2
-	mov kryp, al
-	mov ptrf, 1
-	inc si
 	mov dx, offset s_rcl
-	call rasyk
-	call modrm_op
+	call op_rm
 	call kablelis
-	cmp kryp, 0
-	jne d_cl
-	mov al, '1'		; D0, D1: sukam per 1
+	mov dx, offset s_cl
+	test opk, 2		; D2, D3: per CL
+	jnz d_cl
+	mov al, '1'		; D0, D1: per 1
 	stosb
 	jmp d_pab
-d_cl:				; D2, D3: sukam per CL
-	mov dx, offset s_cl
+d_cl:
 	call rasyk
 	jmp d_pab
 
-; ---- ESC (D8h..DFh) ----
-d_esc:
-	mov bl, al
-	and bl, 7
-	mov cl, 3
-	shl bl, cl		; opkodo jaunesnieji 3 bitai
-	mov bh, [si+1]
-	and bh, 38h
-	shr bh, cl		; reg laukas
-	or bl, bh
-	mov esn, bl
+d_esc:				; ESC numeris, r/m
 	mov ptrf, 0
 	mov dyd, 1
 	inc si
 	mov dx, offset s_esc
 	call rasyk
-	mov al, esn
+	mov al, opk
+	and al, 7
+	mov cl, 3
+	shl al, cl		; opkodo jaunesnieji 3 bitai
+	shr ah, cl		; reg laukas
+	or al, ah
 	call hexb_h
 	call kablelis
 	call modrm_op
-	jmp d_pab
-
-; ---- nezinomas baitas ----
-d_nez:
-	mov al, [si]
-	inc si
-	push ax
-	mov dx, offset s_db
-	call rasyk
-	pop ax
-	call hexb_h
 
 d_pab:
 	mov byte ptr [di], 0	; teksto pabaiga
 	ret
 dekoduoti endp
 
+; praleidzia opkoda, iraso mnemonika [dx] ir r/m operanda
+op_rm proc
+	inc si
+	call rasyk
+	call modrm_op
+	ret
+op_rm endp
+
+; betarpiskas operandas pagal opkodo 2 jaun. bitus:
+; 0, 2 - baitas; 1 - zodis; 3 - baitas, isplestas iki zodzio
+betarp proc
+	lodsb
+	mov bl, opk
+	and bl, 3
+	cmp bl, 1
+	je bet_zodis
+	cmp bl, 3
+	je bet_zenkl
+	call hexb_h
+	ret
+bet_zodis:
+	mov ah, [si]
+	inc si
+	jmp bet_w
+bet_zenkl:
+	cbw
+bet_w:
+	call hexw_h
+	ret
+betarp endp
+
 ; ------------------------------------------------------------
 ; [si] - modrm baitas. Iraso r/m operanda i [di], si pereina per
-; modrm ir poslinki. reg laukas lieka kintamajame regf.
+; modrm ir poslinki
 modrm_op proc
-	mov al, [si]
-	inc si
-	mov bl, al
-	and bl, 38h
-	mov cl, 3
-	shr bl, cl
-	mov regf, bl		; reg laukas
+	lodsb
 	mov bl, al
 	and bl, 7		; bl = r/m
 	and al, 0C0h		; al = mod (00h, 40h, 80h, C0h)
@@ -633,12 +523,10 @@ mo_atmintis:
 	mov cl, al		; cl = mod
 	cmp ptrf, 0
 	je mo_be_ptr
-	mov dx, offset s_word
-	cmp dyd, 0
-	je mo_zodis
-	jmp mo_ptr
-mo_zodis:
 	mov dx, offset s_byte
+	cmp dyd, 0
+	je mo_ptr
+	mov dx, offset s_word
 mo_ptr:
 	call rasyk
 mo_be_ptr:
@@ -647,43 +535,33 @@ mo_be_ptr:
 	cmp cl, 0
 	jne mo_baze
 	cmp bl, 6
-	jne mo_baze
-	mov ax, [si]		; mod=00, r/m=110: tiesioginis adresas
-	add si, 2
-	call hexw_h
-	jmp mo_galas
+	je mo_disp16		; mod=00, r/m=110: tiesioginis adresas
 mo_baze:
-	mov bh, 0
-	shl bx, 1
-	mov dx, bazes[bx]
+	mov al, 6
+	mul bl
+	mov dx, offset bazes
+	add dx, ax
 	call rasyk
-	cmp cl, 40h
-	jne mo_disp2
-	mov al, [si]		; 8 bitu poslinkis su zenklu
-	inc si
-	cmp al, 80h
-	jae mo_neig
-	mov ah, al
+	cmp cl, 0
+	je mo_galas
 	mov al, '+'
-	stosb
-	mov al, ah
-	call hexb_h
-	jmp mo_galas
-mo_neig:
-	mov ah, al
-	mov al, '-'
-	stosb
-	mov al, ah
-	neg al
-	call hexb_h
-	jmp mo_galas
-mo_disp2:
 	cmp cl, 80h
-	jne mo_galas
-	mov al, '+'
+	je mo_zenklas16
+	mov ah, [si]		; 8 bitu poslinkis su zenklu
+	inc si
+	cmp ah, 80h
+	jb mo_disp8
+	mov al, '-'
+	neg ah
+mo_disp8:
 	stosb
-	mov ax, [si]		; 16 bitu poslinkis
-	add si, 2
+	mov al, ah
+	call hexb_h
+	jmp mo_galas
+mo_zenklas16:
+	stosb
+mo_disp16:
+	lodsw
 	call hexw_h
 mo_galas:
 	mov al, ']'
